@@ -592,6 +592,22 @@ pxfIterateForeignScan(ForeignScanState *node)
 		}
 
 		ExecStoreVirtualTuple(slot);
+
+#if PG_VERSION_NUM < 90600
+		/*
+		 * The Greenplum 6 planner can turn "IN (SELECT ...)" into a join and
+		 * then remove duplicates by ctid and segment. Number the rows, as
+		 * external table scans do: without a ctid of its own, every row of a
+		 * segment would count as the same row and all but one would be lost.
+		 * The executor forms a physical tuple when a system column is used,
+		 * which drops a ctid set before, so form it first.
+		 */
+		if (((ForeignScan *) node->ss.ps.plan)->fsSystemCol)
+		{
+			(void) ExecMaterializeSlot(slot);
+			slot_set_ctid_from_fake(slot, &pxfsstate->fake_ctid);
+		}
+#endif
 	}
 
 	/* Remove error callback. */
@@ -625,6 +641,10 @@ pxfReScanForeignScan(ForeignScanState *node)
 	EndCopyFrom(pxfsstate->cstate);
 	pxfsstate->cstate = NULL;
 	PxfBridgeImportCleanup(pxfsstate);
+#if PG_VERSION_NUM < 90600
+	/* the same row gets the same ctid in every scan */
+	ItemPointerSet(&pxfsstate->fake_ctid, 0, 0);
+#endif
 
 	elog(DEBUG5, "pxf_fdw: pxfReScanForeignScan ends on segment: %d", PXF_SEGMENT_ID);
 }

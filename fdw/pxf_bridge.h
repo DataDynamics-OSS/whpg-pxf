@@ -55,6 +55,9 @@ typedef struct PxfFdwScanState
 	PxfOptions *options;
 	CopyFromState cstate;
 	ProjectionInfo *projectionInfo;
+#if PG_VERSION_NUM < 90600
+	ItemPointerData fake_ctid;	/* ctid given to the last row */
+#endif
 	bool		eof;			/* PXF's response has been read to its end */
 #if PXF_FDW_HANDLES_SCAN_ERRORS
 	bool		in_next_copy_from;	/* an error now came from reading a row */
