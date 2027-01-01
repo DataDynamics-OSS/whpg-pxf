@@ -105,6 +105,12 @@ configure(javaProjects) {
     // supports SnakeYAML 2.x at runtime.
     ext['snakeyaml.version'] = '2.5'
 
+    // Iceberg 1.12 is built against Caffeine 3; the Boot BOM manages 2.9.
+    ext['caffeine.version'] = '3.2.4'
+    // The same goes for the HTTP client of its REST catalog (BOM: 5.1).
+    ext['httpclient5.version'] = '5.6.4'
+    ext['httpcore5.version'] = '5.4.3'
+
     // Without this override the Spring Boot 2.7 BOM would downgrade netty
     // to 4.1.101.Final (Nov 2023) on the netty-nio-client runtime path that
     // S3AFileSystem's async client uses, reintroducing since-fixed CVEs.

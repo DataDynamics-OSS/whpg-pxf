@@ -23,6 +23,9 @@ features (external cluster mode, CLI changes) are tracked separately and are
 - Parquet moves from 1.11.1 to 1.17.1 and Avro from 1.11.5 to 1.12.2. Parquet's
   own zstd codec is bundled, so `COMPRESSION_CODEC=zstd` no longer depends on
   zstd support in the native Hadoop library.
+- New read-only `iceberg` profile for Apache Iceberg tables in a REST catalog,
+  using the temporary storage credentials that the catalog issues per table.
+  See "Reading Apache Iceberg Tables" in the documentation.
 
 - The `pxf` and `pxf_fdw` extensions now build against **WarehousePG 19**
   (PostgreSQL 19 based) as well as WarehousePG 6 and 7, from a single source

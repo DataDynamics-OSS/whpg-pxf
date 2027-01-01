@@ -1,0 +1,32 @@
+/*
+ * Reads Apache Iceberg tables through an Iceberg REST catalog.
+ */
+dependencies {
+
+    implementation(project(':pxf-api'))
+    implementation(project(':pxf-hdfs'))
+
+    ['core', 'data', 'parquet', 'aws'].each {
+        implementation("org.apache.iceberg:iceberg-${it}:${icebergVersion}") {
+            // Brings the "nohive" build of ORC, whose classes have the same
+            // names as the ones the ORC and Hive profiles use. Only Parquet
+            // data files are supported here.
+            exclude group: 'org.apache.orc'
+        }
+    }
+    // iceberg-aws leaves the SDK to its user. S3FileIO needs s3, sts and kms;
+    // the AWS catalogs (Glue, DynamoDB) are not supported and not shipped.
+    ['s3', 'sts', 'kms', 'url-connection-client'].each {
+        implementation("software.amazon.awssdk:${it}:${awsJavaSdkV2}")
+    }
+    implementation("org.apache.hadoop:hadoop-common")                { transitive = false }
+    implementation("org.apache.hadoop:hadoop-mapreduce-client-core") { transitive = false }
+    implementation("org.apache.parquet:parquet-column")              { transitive = false }
+    implementation("org.apache.parquet:parquet-hadoop")              { transitive = false }
+
+    testImplementation('org.springframework.boot:spring-boot-starter-test')
+}
+
+test {
+    useJUnitPlatform()
+}

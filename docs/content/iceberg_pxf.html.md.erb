@@ -1,0 +1,86 @@
+---
+title: Reading Apache Iceberg Tables
+---
+
+The PXF `iceberg` profile reads Apache Iceberg tables through an Iceberg REST catalog such as Apache Polaris. For every query, PXF asks the catalog for the table. The catalog authorizes the request and returns temporary storage credentials that are limited to that table. The credentials stay in the PXF Service and are never sent to the database.
+
+The profile is read-only.
+
+## <a id="cfg"></a>Configuring the Server
+
+Create a server directory, for example `$PXF_BASE/servers/lake`, with a file named `iceberg-site.xml`. PXF passes every property that starts with `pxf.iceberg.catalog.` to the Iceberg catalog client, without the prefix:
+
+``` xml
+<configuration>
+    <property>
+        <name>pxf.iceberg.catalog.uri</name>
+        <value>https://polaris.example.com/api/catalog</value>
+    </property>
+    <property>
+        <name>pxf.iceberg.catalog.warehouse</name>
+        <value>lake</value>
+    </property>
+    <property>
+        <name>pxf.iceberg.catalog.credential</name>
+        <value>CLIENT_ID:CLIENT_SECRET</value>
+    </property>
+    <property>
+        <name>pxf.iceberg.catalog.scope</name>
+        <value>PRINCIPAL_ROLE:ALL</value>
+    </property>
+    <property>
+        <name>pxf.iceberg.catalog.oauth2-server-uri</name>
+        <value>https://polaris.example.com/api/catalog/v1/oauth/tokens</value>
+    </property>
+    <property>
+        <name>pxf.iceberg.catalog.client.region</name>
+        <value>us-east-1</value>
+    </property>
+</configuration>
+```
+
+If the catalog is unavailable, the client retries for about half a minute before the query fails. Set `pxf.iceberg.catalog.rest.client.max-retries` to change how often it retries.
+
+Catalog properties cannot be set in the `LOCATION` clause. Run `pxf cluster sync` after you change the file.
+
+To use a different catalog identity for one database user, set `pxf.iceberg.catalog.credential` in a `<username>-user.xml` file in the same directory. PXF uses the name that the user logged in with; `SET ROLE` does not change it. A user without such a file gets the identity of the server, so anyone who may create `pxf` external tables can read everything that identity can read.
+
+## <a id="read"></a>Reading a Table
+
+``` sql
+CREATE EXTERNAL TABLE orders (id int, region text)
+LOCATION ('pxf://sales.orders?PROFILE=iceberg&SERVER=lake')
+FORMAT 'CUSTOM' (FORMATTER='pxfwritable_import');
+```
+
+The path is `<namespace>.<table>`. Columns are matched by name, in any order, and you can leave columns out.
+
+| Iceberg type | Database type |
+|---|---|
+| boolean | boolean |
+| int | integer, bigint |
+| long | bigint |
+| float, double | real, double precision |
+| decimal | numeric |
+| string | text, varchar, char |
+| uuid | uuid, text |
+| date, time | date, time |
+| timestamp, timestamptz | timestamp, timestamptz |
+| binary, fixed | bytea |
+| list of the types above | array |
+
+Struct, map, variant, and nanosecond timestamp columns are not supported. Position deletes, equality deletes, and schema changes are applied. Data files must be Parquet.
+
+PXF uses the conditions of a query to skip files and row groups. Conditions on floating point, `char`, and `timestamptz` columns, and order comparisons of text, are evaluated only by the database.
+
+## <a id="snapshot"></a>Clusters with Several Segment Hosts
+
+Each segment host asks the catalog for the table on its own. If another program commits to the table while a query starts, the hosts may see different snapshots, and the query may return missing or duplicate rows. When the table can change during a query, name the snapshot to read:
+
+``` sql
+LOCATION ('pxf://sales.orders?PROFILE=iceberg&SERVER=lake&SNAPSHOT_ID=5937117119577207000')
+```
+
+## <a id="denied"></a>Denied Tables
+
+If the catalog denies access, the query fails with `The Iceberg catalog denied access to table`. A catalog may also deny tables that have row filters or column masks, because reading files directly would bypass them. Read such tables through a query engine that applies the rules, for example with the [JDBC connector and Trino](jdbc_pxf_trino.html).

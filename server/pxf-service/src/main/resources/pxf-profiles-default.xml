@@ -613,6 +613,17 @@ under the License.
         </plugins>
     </profile>
 
+    <!-- ==================== ICEBERG PROFILES ==================== -->
+    <profile>
+        <name>iceberg</name>
+        <description>A profile for reading Apache Iceberg tables through an Iceberg REST catalog</description>
+        <plugins>
+            <fragmenter>org.greenplum.pxf.plugins.iceberg.IcebergFragmenter</fragmenter>
+            <accessor>org.greenplum.pxf.plugins.iceberg.IcebergAccessor</accessor>
+            <resolver>org.greenplum.pxf.plugins.iceberg.IcebergResolver</resolver>
+        </plugins>
+    </profile>
+
     <!-- ==================== ORC PROFILES ==================== -->
     <profile>
         <name>hdfs:orc</name>
