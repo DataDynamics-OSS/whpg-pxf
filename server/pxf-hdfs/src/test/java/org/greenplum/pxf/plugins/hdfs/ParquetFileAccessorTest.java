@@ -64,7 +64,7 @@ public class ParquetFileAccessorTest {
         accessor.afterPropertiesSet();
 
         IOException e = assertThrows(IOException.class, accessor::openForRead);
-        assertTrue(rootCauseMessage(e).contains("MaxMessageSize reached"),
+        assertTrue(rootCauseMessage(e).contains("Message size exceeds limit"),
                 "unexpected root cause: " + rootCauseMessage(e));
     }
 

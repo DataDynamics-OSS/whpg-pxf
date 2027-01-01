@@ -54,7 +54,6 @@ dependencies {
      * Test Dependencies
      *******************************/
 
-    testImplementation("org.apache.parquet:parquet-pig")
     testImplementation('org.springframework.boot:spring-boot-starter-test')
     testImplementation('org.mockito:mockito-inline')
     // Hadoop 3.x split o.a.h.util.StringInterner's delegate into the shaded

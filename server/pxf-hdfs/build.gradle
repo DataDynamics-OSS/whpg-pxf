@@ -108,11 +108,14 @@ dependencies {
     implementation("org.apache.commons:commons-collections4") { transitive = false }
     implementation("org.apache.hadoop:hadoop-hdfs")                  { transitive = false }
     implementation("org.apache.hadoop:hadoop-hdfs-client")           { transitive = false }
-    implementation("org.apache.parquet:parquet-format")              { transitive = false }
+    implementation("org.apache.parquet:parquet-format-structures")         { transitive = false }
     implementation("org.apache.parquet:parquet-column")              { transitive = false }
     implementation("org.apache.parquet:parquet-common")              { transitive = false }
     implementation("org.apache.parquet:parquet-encoding")            { transitive = false }
-    implementation("org.apache.parquet:parquet-generator")           { transitive = false }
+    implementation("org.apache.parquet:parquet-variant")             { transitive = false }
+    implementation("org.locationtech.jts:jts-core")                  { transitive = false }
+    implementation("org.xerial.snappy:snappy-java")
+    implementation("com.github.luben:zstd-jni")
     implementation("org.apache.parquet:parquet-hadoop")              { transitive = false }
     implementation("org.apache.parquet:parquet-jackson")             { transitive = false }
     implementation("org.apache.hive:hive-storage-api")               { transitive = false } // for parquet writing
@@ -166,13 +169,6 @@ dependencies {
     testCompileOnly("org.apache.hadoop:hadoop-annotations")
 
     testImplementation("io.airlift:aircompressor")       // for HcfsTypeTest for testing write URI with LzopCodec
-    // for parquet tests. parquet-format-structures (pulled in through
-    // parquet-pig) duplicates org.apache.parquet.format with its own shaded
-    // Thrift and would shadow the parquet-format jar PXF ships; exclude it
-    // so tests read footers with the same classes as production.
-    testImplementation("org.apache.parquet:parquet-pig") {
-        exclude group: "org.apache.parquet", module: "parquet-format-structures"
-    }
     testImplementation('org.springframework.boot:spring-boot-starter-test')
     // Hadoop 3.4.3's hadoop-common pulls com.google.re2j:re2j (a Java port of
     // Google's RE2 regex engine) for glob path matching in FileSystem

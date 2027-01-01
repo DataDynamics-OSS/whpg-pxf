@@ -20,6 +20,9 @@ features (external cluster mode, CLI changes) are tracked separately and are
   an older `JAVA_HOME`; `pxf stop` and `pxf status` still accept one, so a
   running older PXF can be stopped during an upgrade. The build moves to
   Gradle 7.6.4 and Lombok 1.18.42; Spring Boot stays at 2.7.18.
+- Parquet moves from 1.11.1 to 1.17.1 and Avro from 1.11.5 to 1.12.2. Parquet's
+  own zstd codec is bundled, so `COMPRESSION_CODEC=zstd` no longer depends on
+  zstd support in the native Hadoop library.
 
 - The `pxf` and `pxf_fdw` extensions now build against **WarehousePG 19**
   (PostgreSQL 19 based) as well as WarehousePG 6 and 7, from a single source

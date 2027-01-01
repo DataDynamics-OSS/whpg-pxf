@@ -309,6 +309,11 @@ configure(javaProjects) {
             // org.wildfly.openssl.OpenSSLProvider (the class Hadoop
             // registers) is present.
             dependency("org.wildfly.openssl:wildfly-openssl:2.2.5.Final")
+            // parquet-column needs JTS to initialise its type classes
+            dependency("org.locationtech.jts:jts-core:1.20.0")
+            // parquet-hadoop has its own zstd codec since 1.12 and no longer
+            // uses the native one in libhadoop; zstd is Iceberg's default.
+            dependency("com.github.luben:zstd-jni:1.5.7-6")
             dependency("org.xerial.snappy:snappy-java:1.1.10.12")
 
             // Hadoop dependencies
@@ -376,25 +381,19 @@ configure(javaProjects) {
             }
 
             // Parquet dependencies
-            // parquet-format shades its own Thrift runtime, which parses every
-            // Parquet footer. 2.7.0 shades Thrift 0.12.0, which allocates
-            // whatever length a footer declares (CVE-2020-13949): a 34-byte
-            // file made a read allocate ~2 GB and fail with OutOfMemoryError.
-            // 2.10.0 shades Thrift 0.19.0, which rejects any single value
-            // declared larger than its 100 MB MaxMessageSize before
-            // allocating; the footer as a whole is not capped. 2.8.0 and
-            // 2.9.0 still shade 0.12.0 and 0.13.0. Every parquet-format
-            // reference in parquet-mr 1.11.1, hive-exec and PXF resolves
-            // against 2.10.0.
-            dependency("org.apache.parquet:parquet-format:2.10.0")
+            // Since parquet 1.13 the org.apache.parquet.format classes that
+            // parquet-hadoop links against (and the shaded Thrift that parses
+            // every footer) ship in parquet-format-structures, versioned with
+            // parquet itself. The separate parquet-format jar must not be on
+            // the classpath next to it.
             dependencySet(group:"org.apache.parquet", version:"${parquetVersion}") {
                 entry("parquet-column")
                 entry("parquet-common")
                 entry("parquet-encoding")
-                entry("parquet-generator")
                 entry("parquet-hadoop")
                 entry("parquet-jackson")
-                entry("parquet-pig")
+                entry("parquet-format-structures")
+                entry("parquet-variant")
             }
 
             // Thrift dependencies: libthrift per Hive 4.0.1's POM; libfb303's
@@ -408,15 +407,10 @@ configure(javaProjects) {
                 entry("orc-shims")
             }
 
-            // Avro dependencies. 1.11.4 carries BDSA-2026-2029 (8.1 high:
-            // remote code execution via code injection in the Java SDK);
-            // Black Duck puts the 1.11.x fix at 1.11.5, which is on Maven
-            // Central. Deliberately staying on the 1.11 line: avro 1.12.x
-            // is compiled for Java 11 (class-file major 55) while 1.11.5 is
-            // still Java 8 (major 52), and this build targets Java 8. The
-            // 1.11.5 POM declares the same dependencies as 1.11.4, so
-            // nothing else in the tree moves with it.
-            dependencySet(group:"org.apache.avro", version:"1.11.5") {
+            // Avro dependencies. Parquet 1.17 and Iceberg 1.12 are built against
+            // the 1.12 line: Iceberg calls LogicalTypes.timestampNanos(), which
+            // 1.11.x does not have.
+            dependencySet(group:"org.apache.avro", version:"1.12.2") {
                 entry("avro")
                 entry("avro-mapred")
             }
