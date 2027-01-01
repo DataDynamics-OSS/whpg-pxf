@@ -10,8 +10,8 @@
 #   - pull_request / push to main, release-6.x
 #   - push to ci/** (opt-in CI on feature branches, no PR needed)
 #   - weekly schedule: same jobs as a rot-check on main AND release-6.x,
-#     plus a JDK 11 test lane for server-unit; failures open/update a
-#     GitHub issue labeled `ci-weekly-failure`
+#     plus a JDK 11 test lane for server-unit on release-6.x; failures
+#     open/update a GitHub issue labeled `ci-weekly-failure`
 #   - workflow_dispatch (optional tmate debug session on failure)
 #
 # See .github/workflows/README.md for the operating manual.
@@ -50,41 +50,47 @@ jobs:
 
   # ---------------------------------------------------------------------
   # server-unit: the full Java unit-test suite.
-  # Build and tests run on JDK 8 (the build's requirement); the weekly
-  # schedule adds a lane that executes the tests on JDK 11 — a supported
-  # production runtime (PXF runs on Java 8 or 11) that no other test
-  # execution exercises.
+  # main builds and runs on JDK 17. The weekly schedule also checks out
+  # release-6.x, which still builds on JDK 8 and runs on Java 8 or 11, so
+  # each leg names its own JDK: `java` builds, `test-java` runs the tests.
   # ---------------------------------------------------------------------
   server-unit:
-    name: server-unit${{ matrix.ref && format(' [{0}]', matrix.ref) || '' }}${{ matrix.test-java != '8' && format(' [test-jdk{0}]', matrix.test-java) || '' }}
+    name: server-unit${{ matrix.ref && format(' [{0}]', matrix.ref) || '' }}${{ matrix.test-java != matrix.java && format(' [test-jdk{0}]', matrix.test-java) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20   # generous headroom over the measured cold baseline (4m36s)
     strategy:
       fail-fast: false
       matrix:
-        ref: ${{ github.event_name == 'schedule' && fromJSON('["main", "release-6.x"]') || fromJSON('[""]') }}
-        test-java: ${{ github.event_name == 'schedule' && fromJSON('["8", "11"]') || fromJSON('["8"]') }}
+        include: >-
+          ${{ fromJSON(github.event_name == 'schedule'
+              && '[{"ref": "main", "java": "17", "test-java": "17"},
+                   {"ref": "release-6.x", "java": "8", "test-java": "8"},
+                   {"ref": "release-6.x", "java": "8", "test-java": "11"}]'
+              || '[{"ref": "", "java": "17", "test-java": "17"}]') }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ matrix.ref }}
       - uses: actions/setup-java@v4
-        if: matrix.test-java == '11'
+        if: matrix.test-java != matrix.java
         with:
           distribution: temurin
-          java-version: '11'
+          java-version: ${{ matrix.test-java }}
+      # Last, so that JAVA_HOME is the JDK that builds.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '8'
+          java-version: ${{ matrix.java }}
       # Explicit gradle cache instead of setup-java's built-in one: the
-      # JDK 8 leg of this job is the SINGLE WRITER of the gradle cache key.
+      # leg that builds and tests on one JDK is the SINGLE WRITER of the
+      # gradle cache key (the key hashes the checked-out build files, so main
+      # and release-6.x have different keys).
       # Everything else — the weekly JDK 11 leg below and automation-compile —
       # restores the same key read-only (their gradle needs are a subset of
       # the test dependencies warmed here), so no faster-finishing job can
       # pin a half-warmed cache under the immutable key.
       - uses: actions/cache@v4
-        if: matrix.test-java == '8'
+        if: matrix.test-java == matrix.java
         with:
           path: |
             ~/.gradle/caches
@@ -92,7 +98,7 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('server/**/*.gradle', 'server/gradle.properties', 'server/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
       - uses: actions/cache/restore@v4
-        if: matrix.test-java != '8'
+        if: matrix.test-java != matrix.java
         with:
           path: |
             ~/.gradle/caches
@@ -102,16 +108,17 @@ jobs:
       - name: Run unit tests
         run: |
           cd server
-          if [ "${{ matrix.test-java }}" = "11" ]; then
+          if [ "${{ matrix.test-java }}" != "${{ matrix.java }}" ]; then
             # Fail loudly if this ref lacks the testJvm hook — without it,
             # gradle silently ignores the property and the tests would run
-            # on JDK 8 while this leg claims JDK 11.
+            # on the build JDK while this leg claims another one.
             grep -q "testJvm" build.gradle || {
               echo "ERROR: server/build.gradle on this ref has no testJvm hook"; exit 1; }
-            # Fails loudly if the JDK 11 toolchain is missing, and puts the
+            # Fails loudly if the test toolchain is missing, and puts the
             # actual test JVM version in the log.
-            "$JAVA_HOME_11_X64/bin/java" -version
-            ./gradlew --no-daemon test "-PtestJvm=$JAVA_HOME_11_X64"
+            test_home="$JAVA_HOME_${{ matrix.test-java }}_X64"
+            "$test_home/bin/java" -version
+            ./gradlew --no-daemon test "-PtestJvm=$test_home"
           else
             ./gradlew --no-daemon test
           fi
@@ -177,8 +184,9 @@ jobs:
   # dependencies resolve. A COMPILE signal only — executing these tests
   # needs a full database + Hadoop environment and happens elsewhere.
   # The tree compiles against a handful of PXF server jars (system-scope
-  # dependencies), so those are built first with gradle under JDK 8;
-  # maven then compiles the tree under JDK 11 (its real toolchain).
+  # dependencies), so those are built first with gradle. On main the jars
+  # are Java 17 class files, which only JDK 17 can compile against;
+  # release-6.x builds them under JDK 8 and runs maven under JDK 11.
   # ---------------------------------------------------------------------
   automation-compile:
     name: automation-compile${{ matrix.ref && format(' [{0}]', matrix.ref) || '' }}
@@ -187,7 +195,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: ${{ github.event_name == 'schedule' && fromJSON('["main", "release-6.x"]') || fromJSON('[""]') }}
+        include: >-
+          ${{ fromJSON(github.event_name == 'schedule'
+              && '[{"ref": "main", "java": "17", "maven-java": "17"},
+                   {"ref": "release-6.x", "java": "8", "maven-java": "11"}]'
+              || '[{"ref": "", "java": "17", "maven-java": "17"}]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -195,7 +207,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '8'
+          java-version: ${{ matrix.java }}
       # Restore-only: server-unit is the single writer of this key (see the
       # comment there). This job's gradle needs are a subset of what
       # server-unit warms, so it borrows that cache and never saves a
@@ -224,7 +236,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '11'
+          java-version: ${{ matrix.maven-java }}
           cache: maven
       # The org.jsystemtest artifacts (the test framework the automation
       # tree is built on) were never published to Maven Central, and their

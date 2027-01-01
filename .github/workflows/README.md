@@ -14,9 +14,9 @@ transient to each job.
 
 | Job | What it runs | Toolchain | Measured time (cold / warm cache) |
 |---|---|---|---|
-| `server-unit` | The full Java unit-test suite (`./gradlew test` from `server/`) | Temurin JDK 8 (the build requires it) | 4m36s / ~3m40s |
+| `server-unit` | The full Java unit-test suite (`./gradlew test` from `server/`) | Temurin JDK 17 (the build requires it) | 4m36s / ~3m40s |
 | `cli-test` | The Go CLI Ginkgo suites, including the cluster-free end-to-end suite (`make -C cli test`) | Go (version from `cli/go.mod`) | 1m14s / ~25s |
-| `automation-compile` | Proves the integration-test tree compiles and its dependencies resolve (`mvn test-compile` from `automation/`), then runs the automation unit tests that need no cluster (`GpdbVersionParseTest`, `MultiNodeClusterNodesTest`; on the 7.x line, read from the `version` file, each must exist and a missing one fails the job; on the 6.x line each runs only where the branch has it, and the step is skipped, with a note in the job summary, on a branch that has none, such as `release-6.x` in the weekly). The integration tests themselves need a full database + Hadoop environment, so they are not run here | JDK 8 (to build the PXF server jars the tree compiles against) + JDK 11 for maven | 2m53s / ~1m30s |
+| `automation-compile` | Proves the integration-test tree compiles and its dependencies resolve (`mvn test-compile` from `automation/`), then runs the automation unit tests that need no cluster (`GpdbVersionParseTest`, `MultiNodeClusterNodesTest`; on the 7.x line, read from the `version` file, each must exist and a missing one fails the job; on the 6.x line each runs only where the branch has it, and the step is skipped, with a note in the job summary, on a branch that has none, such as `release-6.x` in the weekly). The integration tests themselves need a full database + Hadoop environment, so they are not run here | JDK 17 (the tree compiles against the PXF server jars, which are Java 17 class files) | 2m53s / ~1m30s |
 | `docs-static-check` | `.github/scripts/docs-linkcheck.bash`: static link/anchor integrity for the docs book and top-level markdown (cross-page links and anchors, in-page fragments, subnav targets, orphan pages) | bash | ~10s |
 
 Times were measured on `ubuntu-latest` runners during the workflow's
@@ -73,26 +73,28 @@ caches warm (GitHub evicts caches unused for ~7 days).
 - The same four jobs run as a branch matrix over `main` **and**
   `release-6.x` (schedules only fire from the default branch, so the
   other branch is checked out explicitly).
-- `server-unit` additionally runs a **JDK 11 test lane**: the build
-  stays on JDK 8, but the tests execute on JDK 11 (`./gradlew test
-  -PtestJvm=...`). PXF supports running on Java 8 or Java 11 (see the
-  docs' "Installing Java for PXF" page); every other test execution
-  happens on JDK 8, so without this lane the Java 11 runtime would
-  never be exercised by tests at all.
+- The two branches need different JDKs, so each leg names its own. `main`
+  builds and runs on JDK 17. `release-6.x` builds on JDK 8, with maven on
+  JDK 11 for `automation-compile`.
+- On `release-6.x`, `server-unit` additionally runs a **JDK 11 test
+  lane**: the build stays on JDK 8, but the tests execute on JDK 11
+  (`./gradlew test -PtestJvm=...`). PXF 6 supports running on Java 8 or
+  Java 11; every other test execution happens on JDK 8, so without this
+  lane the Java 11 runtime would never be exercised by tests at all.
 - On any failure, the run opens (or comments on) a GitHub issue labeled
   `ci-weekly-failure` — scheduled failures block nobody's PR and would
   otherwise go unnoticed.
 
-All four jobs (and the JDK 11 lane) run against both branches — the
-prerequisites (the `testJvm` hook, a pom that resolves from public
-repositories, and the sweep script) exist on both branches.
+All four jobs run against both branches — the prerequisites (a pom that
+resolves from public repositories, the sweep script, and the `testJvm`
+hook for the JDK 11 lane) exist on both branches.
 
 ### Caches
 
 The maven and go dependency trees are cached by `setup-java`/`setup-go`,
 keyed on the respective lockfiles/build files. The gradle cache uses
-explicit cache steps with a **single writer**: the JDK 8 leg of
-`server-unit` (which warms the fullest dependency set, build + test)
+explicit cache steps with a **single writer**: the leg of
+`server-unit` that builds and tests on one JDK (which warms the fullest dependency set, build + test)
 restores and saves; everything else — the weekly JDK 11 leg and
 `automation-compile` — restores the same key read-only, since their
 gradle needs are a subset — cache keys are immutable once saved, so a
@@ -118,26 +120,25 @@ tar xzf /tmp/jsystem-m2-6.0.01.tar.gz -C ~/.m2/repository
 ### Reproducing the jobs locally
 
 All commands run from the repository root (each recipe uses a subshell,
-so nothing changes your working directory), with `JDK8_HOME` and
-`JDK11_HOME` set to local JDK installations — the server build needs
-JDK 8 (it does not compile on newer JDKs) and the maven recipe runs on
-JDK 11:
+so nothing changes your working directory), with `JDK17_HOME` set to a
+local JDK 17 installation. On `release-6.x`, use JDK 8 for the gradle
+commands and JDK 11 for maven instead:
 
 ```bash
-# server-unit (JDK 8)
-(cd server && JAVA_HOME=$JDK8_HOME ./gradlew test)
+# server-unit
+(cd server && JAVA_HOME=$JDK17_HOME ./gradlew test)
 
 # cli-test (bootstraps ginkgo into cli/bin itself)
 make -C cli test
 
 # automation-compile (the tree compiles against a few PXF server jars)
-(cd server && JAVA_HOME=$JDK8_HOME ./gradlew jar)
+(cd server && JAVA_HOME=$JDK17_HOME ./gradlew jar)
 mkdir -p /tmp/pxf-lib
 for jar in server/pxf-*/build/libs/pxf-*.jar; do
   name=$(basename "$jar"); cp "$jar" "/tmp/pxf-lib/${name%%-[0-9]*}.jar"
 done
 d=$(mktemp -d) && jar cf /tmp/pxf-lib/pxf-extras.jar -C "$d" .
-(cd automation && JAVA_HOME=$JDK11_HOME mvn -B test-compile -Dpxf.lib=/tmp/pxf-lib)
+(cd automation && JAVA_HOME=$JDK17_HOME mvn -B test-compile -Dpxf.lib=/tmp/pxf-lib)
 
 # docs-static-check
 bash .github/scripts/docs-linkcheck.bash

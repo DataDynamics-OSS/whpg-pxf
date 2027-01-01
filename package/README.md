@@ -36,7 +36,8 @@ and remove it.
 sudo rpm -Uvh edb-whpg7-pxf-7.0.0-1.el8.x86_64.rpm
 sudo chown -R gpadmin:gpadmin /usr/edb/whpg7-pxf
 ```
-A JDK (8 or 11) must be available to run the PXF server.
+Java 17 must be available to run the PXF server. When upgrading from PXF 6, point `JAVA_HOME` at it on
+every host before the restart.
 
 ## Upgrade
 Run the same `rpm -U` command with the newer RPM on every host, give the install directory back to

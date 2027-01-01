@@ -10,7 +10,7 @@ In order to run PXF automation tests the following are needed
 
 1. Running Hadoop cluster
 2. Running WarehousePG
-3. JDK 8 (required to build the automation jars, which depend on Lombok); JDK 8 or 11 to run
+3. JDK 17 (the automation tree compiles against the PXF server jars, which are Java 17 class files)
 4. Bash 4 or newer. macOS ships Bash 3.2; install GNU Bash via Homebrew (`brew install bash`) and invoke the regression flow through `/opt/homebrew/bin/bash` (Apple Silicon) or `/usr/local/bin/bash` (Intel).
 
 ## Build & Test
