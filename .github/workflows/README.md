@@ -107,10 +107,10 @@ warm.
 Note for `automation-compile`: the jsystem test-framework artifacts
 (`org.jsystemtest:*`) were never published to Maven Central, and their
 only public host (`maven.top-q.co.il`) intermittently blocks CI
-providers — so the job seeds a mirrored copy from this repository's
-`jsystem-deps-*` release into `~/.m2` before maven runs; resolution
-never depends on that host. Local developers hitting the same
-resolution failure can do the same:
+providers — so the job seeds a mirrored copy from the `jsystem-deps-*`
+release of `warehouse-pg/whpg-pxf` (a fork does not get the releases)
+into `~/.m2` before maven runs; resolution never depends on that host.
+Local developers hitting the same resolution failure can do the same:
 
 ```bash
 gh release download jsystem-deps-6.0.01 -R warehouse-pg/whpg-pxf -p 'jsystem-m2-*.tar.gz' -D /tmp
