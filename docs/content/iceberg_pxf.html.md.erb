@@ -107,6 +107,18 @@ FORMAT 'CUSTOM' (FORMATTER='pxfwritable_import');
 
 `SNAPSHOT_ID=latest` lets each host choose. Use it only if all segments are on one host, or if the Iceberg table does not change while queries run.
 
+## <a id="pause"></a>Queries That Pause
+
+PXF closes the connection to a segment that stops taking rows for longer than `pxf.connection.timeout`, 5 minutes by default. This happens when a query is open but nobody reads from it, for example when a session declares a cursor, fetches some rows, and then waits, or when a client stops reading a large result. If more rows remain to be read, the query fails with a `transfer error`, such as `Connection reset by peer`. It does not return a partial result as if it were complete. The limit applies to every PXF profile, not only to `iceberg`.
+
+If you have such queries, fetch more often, copy the rows into a WarehousePG table first, or raise the limit in `$PXF_BASE/conf/pxf-application.properties`:
+
+``` pre
+pxf.connection.timeout=30m
+```
+
+Then run `pxf cluster sync` and `pxf cluster restart`. A restart ends the PXF queries that are running. A higher limit also keeps the threads of abandoned queries busy for longer. See [pxf-application.properties](config_files.html#pxfappprops).
+
 ## <a id="denied"></a>Denied Tables
 
 If the catalog denies access, the query fails with `The Iceberg catalog denied access to table`. A catalog may also deny tables that have row filters or column masks, because reading files directly would bypass them. Read such tables through a query engine that applies the rules, for example with the [JDBC connector and Trino](jdbc_pxf_trino.html).
