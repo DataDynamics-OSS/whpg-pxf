@@ -51,6 +51,6 @@ class IcebergFilterBuilderTest {
             "a0c23s1d5o5a1c25s2dKRo5l1          | (ref(name=\"id\") == 5 or ref(name=\"t\") == \"KR\")",
     })
     void translatesOnlyWhatIsSafe(String filter, String expected) {
-        assertEquals(expected, new IcebergFilterBuilder(COLUMNS, SCHEMA).build(filter.trim()).toString());
+        assertEquals(expected, new IcebergFilterBuilder(COLUMNS, SCHEMA, SCHEMA).build(filter.trim()).toString());
     }
 }

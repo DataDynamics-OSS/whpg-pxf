@@ -14,6 +14,7 @@
 #include "pxf_pg_compat.h"
 
 #include "access/reloptions.h"
+#include "access/xact.h"
 #if PG_VERSION_NUM >= 90600
 #include "access/table.h"
 #endif
@@ -107,6 +108,9 @@ static void EndCopyToModify(CopyToState cstate);
 static void PxfBeginScanErrorCallback(void *arg);
 static void PxfCopyFromErrorCallback(void *arg);
 static void OpenForeignScan(ForeignScanState *node, PxfFdwScanState *pxfsstate);
+static bool PxfIsVersioned(PxfOptions *options);
+static void SetReadVersion(ForeignScanState *node, PxfOptions *options);
+static void ForgetReadVersions(EState *estate);
 #if PXF_FDW_HANDLES_SCAN_ERRORS
 static void pxfHandleForeignScanError(ForeignScanState *node);
 #endif
@@ -201,6 +205,8 @@ typedef struct PxfFdwRelationInfo
  *
  * 1) WHERE clause text to be sent to the remote server
  * 2) Integer list of attribute numbers retrieved by the SELECT
+ * 3) Version of the data to read.  Unlike the others it is set when execution
+ *    starts, see SetReadVersion(); empty if there is none
  *
  * These items are indexed with the enum FdwScanPrivateIndex, so an item
  * can be fetched with list_nth().  For example, to get the WHERE clauses:
@@ -211,7 +217,9 @@ enum FdwScanPrivateIndex
 	/* WHERE clauses to be sent to PXF (as a String node) */
 	FdwScanPrivateWhereClauses,
 	/* Integer list of attribute numbers retrieved by the SELECT */
-	FdwScanPrivateRetrievedAttrs
+	FdwScanPrivateRetrievedAttrs,
+	/* Version of the data to read (as a String node), the last item */
+	FdwScanPrivateReadVersion
 };
 
 /*
@@ -373,7 +381,7 @@ pxfGetForeignPlan(PlannerInfo *root,
 	 * Build the fdw_private list that will be available to the executor.
 	 * Items in the list must match enum FdwScanPrivateIndex, above.
 	 */
-	fdw_private = list_make2(makeString(where_clauses_str), fpinfo->retrieved_attrs);
+	fdw_private = list_make3(makeString(where_clauses_str), fpinfo->retrieved_attrs, makeString(pstrdup("")));
 
 	elog(DEBUG5, "pxf_fdw: pxfGetForeignPlan ends on segment: %d", PXF_SEGMENT_ID);
 
@@ -433,9 +441,13 @@ pxfBeginForeignScan(ForeignScanState *node, int eflags)
 	ForeignScan *foreignScan      = (ForeignScan *) node->ss.ps.plan;
 	PxfOptions *options           = PxfGetOptions(foreigntableid);
 
+	if (Gp_role != GP_ROLE_EXECUTE && PxfIsVersioned(options))
+		SetReadVersion(node, options);
+
 	/* retrieve fdw-private information from pxfGetForeignPlan() */
 	char *filter_str              = strVal(list_nth(foreignScan->fdw_private, FdwScanPrivateWhereClauses));
 	List *retrieved_attrs = (List *) list_nth(foreignScan->fdw_private, FdwScanPrivateRetrievedAttrs);
+	char *read_version            = strVal(list_nth(foreignScan->fdw_private, FdwScanPrivateReadVersion));
 
 	/*
 	 * With mpp_execute 'all segments' (the default) each segment reads its
@@ -475,6 +487,7 @@ pxfBeginForeignScan(ForeignScanState *node, int eflags)
 	pxfsstate->quals = quals;
 	pxfsstate->relation = relation;
 	pxfsstate->retrieved_attrs = retrieved_attrs;
+	pxfsstate->read_version = read_version && read_version[0] ? read_version : NULL;
 	pxfsstate->projectionInfo = node->ss.ps.ps_ProjInfo;
 #if PXF_FDW_HANDLES_SCAN_ERRORS
 	pxfsstate->in_next_copy_from = false;
@@ -626,6 +639,8 @@ pxfEndForeignScan(ForeignScanState *node)
 	elog(DEBUG5, "pxf_fdw: pxfEndForeignScan starts on segment: %d", PXF_SEGMENT_ID);
 
 	PxfFdwScanState *pxfsstate = (PxfFdwScanState *) node->fdw_state;
+
+	ForgetReadVersions(node->ss.ps.state);
 
 	/*
 	 * The plan's fdw_private is not freed here: it belongs to the plan, which
@@ -893,6 +908,123 @@ pxfIsForeignRelUpdatable(Relation rel)
 	elog(DEBUG5, "pxf_fdw: pxfIsForeignRelUpdatable ends on segment: %d", PXF_SEGMENT_ID);
 	/* Only INSERTs are allowed at the moment */
 	return 1u << (unsigned int) CMD_INSERT | 0u << (unsigned int) CMD_UPDATE | 0u << (unsigned int) CMD_DELETE;
+}
+
+/*
+ * Versions chosen by the statements that are running in this backend, so that
+ * a statement that scans a table twice reads one version of it.  Lives in
+ * TopTransactionContext.
+ */
+typedef struct ReadVersion
+{
+	EState	   *estate;
+	Oid			relid;
+	char	   *version;		/* NULL if the data source has none */
+	struct ReadVersion *next;
+} ReadVersion;
+
+static ReadVersion *read_versions = NULL;
+
+static void
+ReadVersionXactCallback(XactEvent event, void *arg)
+{
+	read_versions = NULL;
+}
+
+static void
+ReadVersionSubXactCallback(SubXactEvent event, SubTransactionId mySubid,
+						   SubTransactionId parentSubid, void *arg)
+{
+	/* failed statements never reach EndForeignScan */
+	if (event == SUBXACT_EVENT_ABORT_SUB)
+		read_versions = NULL;
+}
+
+static void
+ForgetReadVersions(EState *estate)
+{
+	ReadVersion **link = &read_versions;
+
+	while (*link != NULL)
+	{
+		if ((*link)->estate == estate)
+			*link = (*link)->next;
+		else
+			link = &(*link)->next;
+	}
+}
+
+/*
+ * Whether the data can change between the requests of two segment hosts in a
+ * way that PXF can prevent.  Other profiles are spared the extra request.
+ */
+static bool
+PxfIsVersioned(PxfOptions *options)
+{
+	return pg_strcasecmp(options->profile, "iceberg") == 0;
+}
+
+/*
+ * Chooses the version of the data that every segment will read and stores it
+ * in the plan.  The coordinator begins all scans of a plan before it sends the
+ * plan to the segments.
+ */
+static void
+SetReadVersion(ForeignScanState *node, PxfOptions *options)
+{
+	static bool callbacks_registered = false;
+	ForeignScan *scan = (ForeignScan *) node->ss.ps.plan;
+	EState	   *estate = node->ss.ps.state;
+	Relation	relation = node->ss.ss_currentRelation;
+	ReadVersion *entry;
+	MemoryContext oldcontext;
+
+	if (!callbacks_registered)
+	{
+		RegisterXactCallback(ReadVersionXactCallback, NULL);
+		RegisterSubXactCallback(ReadVersionSubXactCallback, NULL);
+		callbacks_registered = true;
+	}
+
+	for (entry = read_versions; entry != NULL; entry = entry->next)
+		if (entry->estate == estate && entry->relid == RelationGetRelid(relation))
+			break;
+
+	if (entry == NULL)
+	{
+		PxfFdwScanState errstate;
+		ErrorContextCallback errcallback;
+		char	   *version;
+
+		memset(&errstate, 0, sizeof(errstate));
+		errstate.relation = relation;
+		errstate.options = options;
+		errcallback.callback = PxfBeginScanErrorCallback;
+		errcallback.arg = (void *) &errstate;
+		errcallback.previous = error_context_stack;
+		error_context_stack = &errcallback;
+		version = PxfBridgeGetReadVersion(options, relation);
+		error_context_stack = errcallback.previous;
+
+		oldcontext = MemoryContextSwitchTo(TopTransactionContext);
+		entry = (ReadVersion *) palloc(sizeof(ReadVersion));
+		entry->estate = estate;
+		entry->relid = RelationGetRelid(relation);
+		entry->version = version ? pstrdup(version) : NULL;
+		entry->next = read_versions;
+		read_versions = entry;
+		MemoryContextSwitchTo(oldcontext);
+	}
+
+	/*
+	 * The plan may be a cached one that outlives this execution, so the value
+	 * must live as long as the plan does.
+	 */
+	oldcontext = MemoryContextSwitchTo(GetMemoryChunkContext(scan));
+	if (strVal(llast(scan->fdw_private)) != NULL)
+		pfree(strVal(llast(scan->fdw_private)));
+	strVal(llast(scan->fdw_private)) = pstrdup(entry->version ? entry->version : "");
+	MemoryContextSwitchTo(oldcontext);
 }
 
 /*

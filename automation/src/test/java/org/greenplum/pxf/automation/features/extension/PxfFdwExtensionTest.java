@@ -57,7 +57,7 @@ public class PxfFdwExtensionTest extends BaseFunctionality {
         gpdb.runQuery("ALTER EXTENSION pxf_fdw UPDATE TO '1.0'");
         runSqlTest("features/fdw_extension_tests/downgrade_then_upgrade/step_2_after_alter_extension_downgrade");
 
-        gpdb.runQuery("ALTER EXTENSION pxf_fdw UPDATE TO '2.0'");
+        gpdb.runQuery("ALTER EXTENSION pxf_fdw UPDATE TO '2.1'");
         runSqlTest("features/fdw_extension_tests/downgrade_then_upgrade/step_3_after_alter_extension_upgrade");
     }
 

@@ -26,6 +26,11 @@ features (external cluster mode, CLI changes) are tracked separately and are
 - New read-only `iceberg` profile for Apache Iceberg tables in a REST catalog,
   using the temporary storage credentials that the catalog issues per table.
   See "Reading Apache Iceberg Tables" in the documentation.
+- `pxf_fdw` 2.1 adds the `iceberg_pxf_fdw` wrapper. For its foreign tables the
+  coordinator chooses the snapshot and schema once per statement, through the
+  new `/pxf/read-version` endpoint, and all segment hosts read that version.
+  External tables with the `iceberg` profile must set `SNAPSHOT_ID`. Run
+  `ALTER EXTENSION pxf_fdw UPDATE` to get the wrapper.
 - Foreign tables no longer read an empty string as null for profiles that
   convert their data to CSV, such as `parquet`, `avro`, `json` and `jdbc`.
 

@@ -5,6 +5,7 @@ dependencies {
 
     implementation(project(':pxf-api'))
     implementation(project(':pxf-hdfs'))
+    implementation("commons-codec:commons-codec")
 
     ['core', 'data', 'parquet', 'aws'].each {
         implementation("org.apache.iceberg:iceberg-${it}:${icebergVersion}") {

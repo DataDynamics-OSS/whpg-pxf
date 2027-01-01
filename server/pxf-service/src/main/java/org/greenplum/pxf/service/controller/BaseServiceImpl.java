@@ -59,19 +59,12 @@ public abstract class BaseServiceImpl<T> extends PxfErrorReporter<T> {
         log.debug("{} service is called for resource {} using profile {}",
                 serviceName, context.getDataSource(), context.getProfile());
 
-        // initialize the configuration for this request
-        Configuration configuration = configurationFactory.
-                initConfiguration(
-                        context.getConfig(),
-                        context.getServerName(),
-                        context.getUser(),
-                        context.getAdditionalConfigProps());
-        context.setConfiguration(configuration);
+        initConfiguration(context);
 
         Instant startTime = Instant.now();
 
         // execute processing action with a proper identity
-        OperationResult result = securityService.doAs(context, action);
+        OperationResult result = doAs(context, action);
 
         // obtain results after executing the action
         OperationStats stats = result.getStats();
@@ -104,6 +97,32 @@ public abstract class BaseServiceImpl<T> extends PxfErrorReporter<T> {
 
         // return operation stats
         return stats;
+    }
+
+    /**
+     * Initializes the configuration of the server for this request.
+     *
+     * @param context request context
+     */
+    protected void initConfiguration(RequestContext context) {
+        Configuration configuration = configurationFactory.
+                initConfiguration(
+                        context.getConfig(),
+                        context.getServerName(),
+                        context.getUser(),
+                        context.getAdditionalConfigProps());
+        context.setConfiguration(configuration);
+    }
+
+    /**
+     * Executes an action with the identity that the request should use.
+     *
+     * @param context request context
+     * @param action  action to execute
+     * @return the result of the action
+     */
+    protected <R> R doAs(RequestContext context, PrivilegedAction<R> action) throws Exception {
+        return securityService.doAs(context, action);
     }
 
     /**

@@ -109,6 +109,16 @@ public class HttpRequestParserTest {
     }
 
     @Test
+    public void testReadVersion() {
+        assertNull(parser.parseRequest(parameters, RequestContext.RequestType.READ_BRIDGE).getReadVersion());
+        // an option of the table definition cannot set it
+        parameters.add("X-GP-OPTIONS-READ-VERSION", "1:0");
+        assertNull(parser.parseRequest(parameters, RequestContext.RequestType.READ_BRIDGE).getReadVersion());
+        parameters.add("X-GP-READ-VERSION", "2:0");
+        assertEquals("2:0", parser.parseRequest(parameters, RequestContext.RequestType.READ_BRIDGE).getReadVersion());
+    }
+
+    @Test
     public void testConvertToCaseInsensitiveMap() {
         List<String> multiCaseKeys = Arrays.asList("X-GP-SHLOMO", "x-gp-shlomo", "X-Gp-ShLoMo");
         String value = "\\\"The king";

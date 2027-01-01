@@ -41,19 +41,28 @@ Create a server directory, for example `$PXF_BASE/servers/lake`, with a file nam
 
 If the catalog is unavailable, the client retries for about half a minute before the query fails. Set `pxf.iceberg.catalog.rest.client.max-retries` to change how often it retries.
 
-Catalog properties cannot be set in the `LOCATION` clause. Run `pxf cluster sync` after you change the file.
+Catalog properties cannot be set in the options of a foreign or external table. Run `pxf cluster sync` after you change the file.
 
-To use a different catalog identity for one database user, set `pxf.iceberg.catalog.credential` in a `<username>-user.xml` file in the same directory. PXF uses the name that the user logged in with; `SET ROLE` does not change it. A user without such a file gets the identity of the server, so anyone who may create `pxf` external tables can read everything that identity can read.
+To use a different catalog identity for one database user, set `pxf.iceberg.catalog.credential` in a `<username>-user.xml` file in the same directory. PXF uses the name that the user logged in with; `SET ROLE` does not change it. A user without such a file gets the identity of the server, so anyone who may use the foreign server, or create `pxf` external tables, can read everything that identity can read.
 
 ## <a id="read"></a>Reading a Table
 
+Use a foreign table. Only for a foreign table can all segments be sure to read the same snapshot of the Iceberg table.
+
 ``` sql
-CREATE EXTERNAL TABLE orders (id int, region text)
-LOCATION ('pxf://sales.orders?PROFILE=iceberg&SERVER=lake')
-FORMAT 'CUSTOM' (FORMATTER='pxfwritable_import');
+CREATE EXTENSION IF NOT EXISTS pxf_fdw;
+
+CREATE SERVER lake FOREIGN DATA WRAPPER iceberg_pxf_fdw;
+CREATE USER MAPPING FOR analyst SERVER lake;
+GRANT USAGE ON FOREIGN SERVER lake TO analyst;
+
+CREATE FOREIGN TABLE orders (id int, region text)
+SERVER lake OPTIONS (resource 'sales.orders');
 ```
 
-The path is `<namespace>.<table>`. Columns are matched by name, in any order, and you can leave columns out.
+The name of the foreign server is the name of the PXF server directory. If you upgrade from an earlier PXF release, run `pxf cluster register` and `ALTER EXTENSION pxf_fdw UPDATE` to get `iceberg_pxf_fdw`.
+
+The `resource` is `<namespace>.<table>`. Columns are matched by name, in any order, and you can leave columns out.
 
 | Iceberg type | Database type |
 |---|---|
@@ -73,13 +82,30 @@ Struct, map, variant, and nanosecond timestamp columns are not supported. Positi
 
 PXF uses the conditions of a query to skip files and row groups. Conditions on floating point, `char`, and `timestamptz` columns, and order comparisons of text, are evaluated only by the database.
 
-## <a id="snapshot"></a>Clusters with Several Segment Hosts
+## <a id="snapshot"></a>Snapshots
 
-Each segment host asks the catalog for the table on its own. If another program commits to the table while a query starts, the hosts may see different snapshots, and the query may return missing or duplicate rows. When the table can change during a query, name the snapshot to read:
+When a query on a foreign table starts, the coordinator asks its own PXF Service for the current snapshot and schema of the Iceberg table and sends them to every segment. Commits that other programs make while the query runs do not affect it. Each statement chooses again, also within one transaction. If a statement uses the same foreign table more than once, every use reads the same snapshot. PXF must therefore run on the coordinator host, which `pxf cluster start` takes care of.
+
+If the snapshot expires before the segments have planned the query, the query fails and can be run again.
+
+To always read one snapshot, set the `snapshot_id` option:
 
 ``` sql
-LOCATION ('pxf://sales.orders?PROFILE=iceberg&SERVER=lake&SNAPSHOT_ID=5937117119577207000')
+CREATE FOREIGN TABLE orders_then (id int, region text)
+SERVER lake OPTIONS (resource 'sales.orders', snapshot_id '5937117119577207000');
 ```
+
+### <a id="ext"></a>External Tables
+
+The coordinator takes no part in reading an external table, so each segment host would choose a snapshot on its own, and the query could silently return missing or duplicate rows. For this reason an external table must name the snapshot:
+
+``` sql
+CREATE EXTERNAL TABLE orders_ext (id int, region text)
+LOCATION ('pxf://sales.orders?PROFILE=iceberg&SERVER=lake&SNAPSHOT_ID=5937117119577207000')
+FORMAT 'CUSTOM' (FORMATTER='pxfwritable_import');
+```
+
+`SNAPSHOT_ID=latest` lets each host choose. Use it only if all segments are on one host, or if the Iceberg table does not change while queries run.
 
 ## <a id="denied"></a>Denied Tables
 

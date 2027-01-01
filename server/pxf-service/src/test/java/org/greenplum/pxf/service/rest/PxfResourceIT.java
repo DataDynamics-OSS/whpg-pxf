@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
 
 import java.io.IOException;
+import java.io.OutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,7 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest({PxfReadResource.class, PxfWriteResource.class, PxfLegacyResource.class})
+@WebMvcTest({PxfReadResource.class, PxfReadVersionResource.class, PxfWriteResource.class, PxfLegacyResource.class})
 public class PxfResourceIT {
 
     @Autowired
@@ -57,6 +58,17 @@ public class PxfResourceIT {
         ResultActions result = mvc.perform(get("/pxf/read")).andExpect(status().isOk());
         Thread.sleep(200);
         result.andExpect(content().string("Hello from read!"));
+    }
+
+    @Test
+    public void testReadVersionEndpoint() throws Exception {
+        when(mockParser.parseRequest(any(), eq(RequestContext.RequestType.READ_BRIDGE))).thenReturn(mockContext);
+
+        // a source without versions
+        mvc.perform(get("/pxf/read-version")).andExpect(status().isOk()).andExpect(content().string(""));
+
+        when(mockContext.getDataSource()).thenReturn("versioned");
+        mvc.perform(get("/pxf/read-version")).andExpect(status().isOk()).andExpect(content().string("42:0"));
     }
 
     @Test
@@ -110,11 +122,19 @@ public class PxfResourceIT {
     static class PxfResourceTestConfiguration {
         @Bean
         ReadService createReadService() {
-            return (ctx, out) -> {
-                try {
-                    out.write("Hello from read!".getBytes(Charsets.UTF_8));
-                } catch (IOException e) {
-                    e.printStackTrace();
+            return new ReadService() {
+                @Override
+                public void readData(RequestContext ctx, OutputStream out) {
+                    try {
+                        out.write("Hello from read!".getBytes(Charsets.UTF_8));
+                    } catch (IOException e) {
+                        e.printStackTrace();
+                    }
+                }
+
+                @Override
+                public String getReadVersion(RequestContext ctx) {
+                    return "versioned".equals(ctx.getDataSource()) ? "42:0" : null;
                 }
             };
         }

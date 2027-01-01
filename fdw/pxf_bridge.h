@@ -51,6 +51,7 @@ typedef struct PxfFdwScanState
 	List	   *quals;
 #endif
 	List	   *retrieved_attrs;
+	char	   *read_version;	/* chosen by the coordinator, NULL if none */
 	PxfOptions *options;
 	CopyFromState cstate;
 	ProjectionInfo *projectionInfo;
@@ -81,6 +82,9 @@ typedef struct PxfFdwModifyState
 
 /* Clean up churl related data structures from the context */
 void		PxfBridgeCleanup(PxfFdwModifyState *context);
+
+/* Asks PXF which version of the data all segments should read */
+char	   *PxfBridgeGetReadVersion(PxfOptions *options, Relation relation);
 
 /* Sets up data before starting import */
 void		PxfBridgeImportStart(PxfFdwScanState *pxfsstate);

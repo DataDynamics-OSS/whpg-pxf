@@ -32,6 +32,7 @@ the following Foreign Data Wrappers.
 2. **abfss_pxf_fdw**    Provides access to Azure Datalake Storage Gen 2
 2. **wasbs_pxf_fdw**    Provides access to Microsoft's Azure Blob Storage
 2. **file_pxf_fdw**     Provides access to local file storage
+2. **iceberg_pxf_fdw**  Provides read access to Apache Iceberg tables through a REST catalog
 
 The PXF Foreign Data Wrapper will create:
 

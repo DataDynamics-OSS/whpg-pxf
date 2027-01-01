@@ -44,10 +44,19 @@ class IcebergFilterBuilder {
 
     private final List<ColumnDescriptor> descriptors;
     private final Schema schema;
+    private final Schema tableSchema;
 
-    IcebergFilterBuilder(List<ColumnDescriptor> descriptors, Schema schema) {
+    /**
+     * @param schema       the schema that the query reads
+     * @param tableSchema  the current schema of the table, by whose names
+     *                     Iceberg plans the scan. A column that has another
+     *                     name there cannot be used: the same expression is
+     *                     later applied to the data files by this name.
+     */
+    IcebergFilterBuilder(List<ColumnDescriptor> descriptors, Schema schema, Schema tableSchema) {
         this.descriptors = descriptors;
         this.schema = schema;
+        this.tableSchema = tableSchema;
     }
 
     Expression build(String filter) {
@@ -102,6 +111,10 @@ class IcebergFilterBuilder {
         ColumnDescriptor descriptor = descriptors.get(node.getColumnIndexOperand().index());
         Types.NestedField column = schema.asStruct().field(descriptor.columnName());
         if (column == null || !column.type().isPrimitiveType()) {
+            return null;
+        }
+        Types.NestedField current = tableSchema.findField(column.fieldId());
+        if (current == null || !current.name().equals(column.name()) || !current.type().equals(column.type())) {
             return null;
         }
         String name = column.name();

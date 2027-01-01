@@ -14,6 +14,20 @@ public interface Fragmenter extends Plugin {
     List<Fragment> getFragments() throws Exception;
 
     /**
+     * Returns the version of the data that a query should read, for sources
+     * that change while they are read. The coordinator asks for it once per
+     * query and sends it to every segment, where it is available from
+     * {@link RequestContext#getReadVersion()}. Without it each segment host
+     * would decide on its own, and fragments of different versions would be
+     * mixed in one result.
+     *
+     * @return the version, or null if the source has none
+     */
+    default String getReadVersion() throws Exception {
+        return null;
+    }
+
+    /**
      * Default implementation of statistics for fragments. The default is:
      * <ul>
      * <li>number of fragments - as gathered by {@link #getFragments()}</li>

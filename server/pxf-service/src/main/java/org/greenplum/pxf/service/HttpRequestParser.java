@@ -173,6 +173,7 @@ public class HttpRequestParser implements RequestParser<MultiValueMap<String, St
 
         context.setTotalSegments(params.removeIntProperty("SEGMENT-COUNT"));
         context.setTransactionId(params.removeProperty("XID"));
+        context.setReadVersion(params.removeOptionalProperty("READ-VERSION"));
 
         // parse tuple description
         parseTupleDescription(params, context);

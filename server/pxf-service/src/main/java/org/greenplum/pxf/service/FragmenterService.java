@@ -107,6 +107,23 @@ public class FragmenterService {
      * @return the list of fragments for the request
      * @throws IOException when an exception occurs
      */
+    /**
+     * Returns the version of the data that all segments should read.
+     *
+     * @param context the request context
+     * @return the version, or null if the data source has none
+     */
+    public String getReadVersion(RequestContext context) throws IOException {
+        try {
+            return failureHandler.execute(context.getConfiguration(), "get read version",
+                    () -> getFragmenter(context).getReadVersion());
+        } catch (IOException | RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException(e);
+        }
+    }
+
     private List<Fragment> getFragmentsFromCache(RequestContext context, Instant startTime) throws IOException {
         final String fragmenterCacheKey = getFragmenterCacheKey(context);
         try {
@@ -212,12 +229,14 @@ public class FragmenterService {
      * @return the key for the fragmenter cache
      */
     private String getFragmenterCacheKey(RequestContext context) {
-        return String.format("%s:%s:%s:%s:%s",
+        return String.format("%s:%s:%s:%s:%s:%s",
                 context.getTransactionId(),
                 context.getSchemaName(),
                 context.getTableName(),
                 context.getDataSource(),
-                context.getFilterString());
+                context.getFilterString(),
+                // statements of one transaction may read different versions
+                context.getReadVersion());
     }
 
     /**

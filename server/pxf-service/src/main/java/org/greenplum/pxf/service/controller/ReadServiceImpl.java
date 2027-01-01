@@ -18,7 +18,9 @@ import org.greenplum.pxf.service.security.SecurityService;
 import org.springframework.stereotype.Service;
 
 import java.io.DataOutputStream;
+import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -57,6 +59,18 @@ public class ReadServiceImpl extends BaseServiceImpl<OperationStats> implements 
         // since any exception thrown from it must be logged, as this method is called asynchronously
         // and is the last opportunity to log the exception while having MDC logging context defined
         invokeWithErrorHandling(() -> processData(context, () -> writeStream(context, outputStream)));
+    }
+
+    @Override
+    public String getReadVersion(RequestContext context) throws Exception {
+        initConfiguration(context);
+        return doAs(context, () -> {
+            try {
+                return fragmenterService.getReadVersion(context);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
     }
 
     /**

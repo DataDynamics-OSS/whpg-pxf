@@ -268,6 +268,12 @@ public class RequestContext {
     private String transactionId;
 
     /**
+     * The version of the data that the coordinator chose for this query, null
+     * if it did not choose one. See {@link Fragmenter#getReadVersion()}.
+     */
+    private String readVersion;
+
+    /**
      * The name of the server to access. The name will be used to build
      * a path for the config files (i.e. $PXF_BASE/servers/$serverName/*.xml)
      */

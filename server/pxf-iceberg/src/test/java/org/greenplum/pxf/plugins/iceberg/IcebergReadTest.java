@@ -31,6 +31,7 @@ import org.greenplum.pxf.api.OneRow;
 import org.greenplum.pxf.api.error.PxfRuntimeException;
 import org.greenplum.pxf.api.io.DataType;
 import org.greenplum.pxf.api.model.Fragment;
+import org.greenplum.pxf.api.model.OutputFormat;
 import org.greenplum.pxf.api.model.RequestContext;
 import org.greenplum.pxf.api.utilities.ColumnDescriptor;
 import org.junit.jupiter.api.BeforeEach;
@@ -104,7 +105,7 @@ class IcebergReadTest {
     @Test
     void splitsLargeFilesWithoutLosingRows() throws Exception {
         Table table = orders();
-        table.updateProperties().set("write.parquet.row-group-size-bytes", "2000").set("read.split.target-size", "3000")
+        table.updateProperties().set("write.parquet.row-group-size-bytes", "2000")
                 .set("write.parquet.row-group-check-min-record-count", "50").set("write.parquet.row-group-check-max-record-count", "50").commit();
         Record[] rows = new Record[3000];
         for (int i = 0; i < rows.length; i++) {
@@ -182,6 +183,76 @@ class IcebergReadTest {
         assertEquals(Collections.singletonList(1), ids(readAll(context)));
         context.addOption("SNAPSHOT_ID", "42");
         assertTrue(assertThrows(PxfRuntimeException.class, () -> plan(context)).getMessage().contains("no snapshot '42'"));
+    }
+
+    @Test
+    void readsTheVersionThatTheCoordinatorChose() throws Exception {
+        Table table = orders();
+        String empty = version(context(ORDERS_COLUMNS));
+        append(table, null, order(1, "KR"));
+        String first = version(context(ORDERS_COLUMNS));
+        append(table, null, order(2, "US"));
+        table.updateProperties().set("read.split.target-size", "1").commit();
+
+        assertTrue(plan(pinned(ORDERS_COLUMNS, empty)).isEmpty());
+        assertEquals(Collections.singletonList(1), ids(readAll(pinned(ORDERS_COLUMNS, first))));
+        assertEquals(Arrays.asList(1, 2), ids(readAll(pinned(ORDERS_COLUMNS, version(context(ORDERS_COLUMNS))))));
+
+        // the snapshot named by the table definition
+        RequestContext named = context(ORDERS_COLUMNS);
+        named.addOption("SNAPSHOT_ID", first.split(":")[0]);
+        assertEquals(first, version(named));
+
+        table.expireSnapshots().expireSnapshotId(Long.parseLong(first.split(":")[0])).commit();
+        assertTrue(assertThrows(PxfRuntimeException.class, () -> plan(pinned(ORDERS_COLUMNS, first))).getMessage().contains("no longer exists"));
+    }
+
+    @Test
+    void keepsTheChosenSchemaWhenColumnsChange() throws Exception {
+        PartitionSpec spec = PartitionSpec.builderFor(ORDERS).identity("region").build();
+        Table table = catalog.createTable(TableIdentifier.of("sales", "orders"), ORDERS, spec);
+        for (String region : Arrays.asList("KR", "US")) {
+            PartitionKey key = new PartitionKey(spec, ORDERS);
+            key.partition(new InternalRecordWrapper(ORDERS.asStruct()).wrap(order(1, region)));
+            append(table, key, order(1, region));
+        }
+        // no new snapshot, so the snapshot still has the old column names
+        table.updateSchema().renameColumn("region", "area").addColumn("note", Types.StringType.get()).commit();
+        List<ColumnDescriptor> columns = Arrays.asList(column("note", 0, DataType.TEXT), column("area", 1, DataType.TEXT));
+        RequestContext context = pinned(columns, version(context(columns)));
+        context.setFilterString("a1c25s2dUSo5"); // area = 'US'
+        assertEquals(1, plan(context).size());
+        assertEquals(Collections.singletonList(Arrays.asList(null, "US")), readAll(context));
+        // another program renames it again before this host plans: the database filters the rows
+        table.updateSchema().renameColumn("area", "zone").commit();
+        assertEquals(Arrays.asList(Arrays.asList(null, "KR"), Arrays.asList(null, "US")), readAll(context).stream()
+                .sorted(java.util.Comparator.comparing(row -> row.get(1).toString())).collect(Collectors.toList()));
+    }
+
+    @Test
+    void refusesToChooseASnapshotPerHostUnlessAsked() {
+        orders();
+        RequestContext context = context(ORDERS_COLUMNS);
+        context.addOption("SNAPSHOT_ID", "");
+        PxfRuntimeException e = assertThrows(PxfRuntimeException.class, () -> plan(context));
+        assertTrue(e.getMessage().contains("must say which snapshot"));
+        assertTrue(e.getHint().contains("foreign table"));
+    }
+
+    @Test
+    void writesSingleColumnsAsCsvLines() throws Exception {
+        Schema schema = new Schema(optional(1, "t", Types.StringType.get()), optional(2, "y", Types.BinaryType.get()));
+        Table table = catalog.createTable(TableIdentifier.of("sales", "orders"), schema);
+        GenericRecord row = GenericRecord.create(schema);
+        row.set(0, "a,\"b\"");
+        row.set(1, ByteBuffer.wrap(new byte[]{1, 10}));
+        append(table, null, row, GenericRecord.create(schema));
+        for (Object[] expected : new Object[][]{{"t", DataType.TEXT, "\"a,\"\"b\"\"\""}, {"y", DataType.BYTEA, "\\x010a"}}) {
+            RequestContext context = context(Collections.singletonList(column((String) expected[0], 0, (DataType) expected[1])));
+            context.setOutputFormat(OutputFormat.TEXT);
+            context.getGreenplumCSV().withValueOfNull("");
+            assertEquals(Arrays.asList(expected[2], ""), ids(readAll(context)));
+        }
     }
 
     @Test
@@ -359,6 +430,7 @@ class IcebergReadTest {
         context.setServerName("lake");
         context.setDataSource("sales.orders");
         context.setTupleDescription(columns);
+        context.addOption("SNAPSHOT_ID", "latest");
         return context;
     }
 
@@ -367,6 +439,19 @@ class IcebergReadTest {
         fragmenter.setRequestContext(context);
         fragmenter.afterPropertiesSet();
         return fragmenter.getFragments();
+    }
+
+    private String version(RequestContext context) {
+        IcebergFragmenter fragmenter = new IcebergFragmenter(catalogs);
+        fragmenter.setRequestContext(context);
+        fragmenter.afterPropertiesSet();
+        return fragmenter.getReadVersion();
+    }
+
+    private RequestContext pinned(List<ColumnDescriptor> columns, String version) {
+        RequestContext context = context(columns);
+        context.setReadVersion(version);
+        return context;
     }
 
     private List<List<Object>> read(RequestContext context, Fragment fragment) throws Exception {

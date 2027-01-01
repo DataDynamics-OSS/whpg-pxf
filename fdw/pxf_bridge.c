@@ -79,6 +79,41 @@ PxfBridgeImportCleanup(PxfFdwScanState *pxfsstate)
 }
 
 /*
+ * Asks PXF which version of the data this query should read.  Returns NULL if
+ * the data source has no versions.  PXF applies the same access checks as to
+ * the read itself.
+ */
+char *
+PxfBridgeGetReadVersion(PxfOptions *options, Relation relation)
+{
+	CHURL_HEADERS headers = churl_headers_init();
+	CHURL_HANDLE handle;
+	StringInfoData uri;
+	StringInfoData version;
+	char		buf[256];
+	size_t		n;
+
+	initStringInfo(&uri);
+	appendStringInfo(&uri, "http://%s:%d/%s/read-version", options->pxf_host, options->pxf_port, PXF_SERVICE_PREFIX);
+
+	BuildHttpHeaders(headers, options, relation, NULL, NIL, NULL);
+	/* the coordinator is not one of the segments that PXF knows */
+	churl_headers_override(headers, "X-GP-SEGMENT-ID", "0");
+
+	handle = churl_init_download(uri.data, headers);
+	churl_read_check_connectivity(handle);
+
+	initStringInfo(&version);
+	while ((n = churl_read(handle, buf, sizeof(buf))) > 0)
+		appendBinaryStringInfo(&version, buf, n);
+
+	churl_cleanup(handle, false);
+	churl_headers_cleanup(headers);
+
+	return version.len > 0 ? version.data : NULL;
+}
+
+/*
  * Sets up data before starting import
  */
 void
@@ -94,6 +129,8 @@ PxfBridgeImportStart(PxfFdwScanState *pxfsstate)
 					 pxfsstate->filter_str,
 					 pxfsstate->retrieved_attrs,
 					 pxfsstate->projectionInfo);
+	if (pxfsstate->read_version != NULL)
+		churl_headers_append(pxfsstate->churl_headers, "X-GP-READ-VERSION", pxfsstate->read_version);
 
 	/*
 	 * PXF gives each request the fragments that belong to its segment

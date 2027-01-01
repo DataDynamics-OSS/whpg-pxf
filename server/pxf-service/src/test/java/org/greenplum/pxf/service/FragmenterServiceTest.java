@@ -123,6 +123,18 @@ class FragmenterServiceTest {
     }
 
     @Test
+    public void testFragmenterCallIsNotCachedForDifferentReadVersions() throws Throwable {
+        // two statements of one transaction
+        context1.setTransactionId("XID-XYZ-123456");
+        context1.setReadVersion("1:0");
+
+        context2.setTransactionId("XID-XYZ-123456");
+        context2.setReadVersion("2:0");
+
+        testContextsAreNotCached(context1, context2);
+    }
+
+    @Test
     public void testFragmenterCallIsNotCachedForDifferentTables() throws Throwable {
         context1.setTransactionId("XID-XYZ-123456");
         context1.setSchemaName("foo");
