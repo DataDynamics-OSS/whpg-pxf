@@ -105,6 +105,14 @@ function checkJavaHome() {
     javaexe="$JAVA_HOME/bin/java"
 }
 
+# Only starting needs the right version: stop and status must keep working
+# on an installation whose JAVA_HOME still points at an older JDK.
+function checkJavaVersion() {
+    local java_major
+    java_major=$("$javaexe" -version 2>&1 | sed -nE 's/.* version "(1\.)?([0-9]+).*/\2/p' | head -1)
+    [[ ${java_major:-0} -ge 17 ]] || fail "PXF requires Java 17 or later, but \$JAVA_HOME=$JAVA_HOME is Java ${java_major:-unknown}."
+}
+
 # print error message and return with error code
 function fail() {
     echoRed "ERROR: $1"
@@ -363,6 +371,7 @@ function doMigrate() {
 #
 function doStart() {
     checkJavaHome
+    checkJavaVersion
     warnUserEnvScript
     do_start
 }
@@ -380,7 +389,10 @@ function do_start() {
     JAVA_OPTS=($PXF_JVM_OPTS  "${PXF_OPTS[@]}")
     RUN_ARGS=(--spring.config.location=classpath:/application.properties,file:${PXF_BASE}/conf/pxf-application.properties)
 
-    local arguments=(-Dsun.misc.URLClassPath.disableJarChecking=true "${JAVA_OPTS[@]}" -jar "$jarfile" $RUN_ARGS)
+    # Hive clones search arguments with Kryo, which reads private fields of
+    # java.util collections, and its Utilities class does the same to
+    # URLClassLoader; JDK 17 refuses both without --add-opens.
+    local arguments=(-Dsun.misc.URLClassPath.disableJarChecking=true --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED "${JAVA_OPTS[@]}" -jar "$jarfile" $RUN_ARGS)
 
     working_dir=$(dirname "$jarfile")
     pushd "$working_dir" > /dev/null || exit 1

@@ -77,8 +77,8 @@ allprojects {
 
 idea {
     project {
-        jdkName = "1.8"
-        languageLevel = "8"
+        jdkName = "17"
+        languageLevel = "17"
         vcs = "Git"
     }
 }
@@ -88,11 +88,17 @@ configure(javaProjects) {
     apply plugin: 'io.spring.dependency-management'
     apply plugin: "io.franzbecker.gradle-lombok"
 
+    // The plugin's default Lombok (1.18.x of 2019) cannot run on JDK 16+.
+    lombok {
+        version = '1.18.42'
+        sha256 = ''
+    }
+
     group = 'org.greenplum.pxf'
     version = "${version}"
 
-    sourceCompatibility = JavaVersion.VERSION_1_8
-    targetCompatibility = JavaVersion.VERSION_1_8
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
 
     // The Spring Boot 2.7 BOM manages snakeyaml at 1.30, which carries
     // published advisories fixed only in the 2.x line. Boot 2.7.13+
@@ -492,9 +498,11 @@ configure(javaProjects) {
     }
 
     test {
-        // Optionally run tests on a different JVM than the (JDK 8) build JVM.
-        // PXF supports running on Java 8 or Java 11; this lets CI exercise
-        // the tests on the newer supported runtime too:
+        // Keep in sync with the options in pxf-service/src/scripts/pxf
+        jvmArgs '--add-opens=java.base/java.util=ALL-UNNAMED', '--add-opens=java.base/java.net=ALL-UNNAMED'
+
+        // Optionally run tests on a different JVM than the (JDK 17) build JVM,
+        // for example to try a newer JDK before supporting it:
         //   ./gradlew test -PtestJvm=/path/to/jdk
         if (project.hasProperty('testJvm')) {
             executable = "${project.property('testJvm')}/bin/java"

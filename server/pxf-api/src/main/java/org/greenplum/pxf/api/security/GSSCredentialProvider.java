@@ -175,6 +175,8 @@ public class GSSCredentialProvider {
      * Get current KerberosTicket that is a TGT under the Subject running this code.
      * @return the TGT KerberosTicket
      */
+    // Subject.current() replaces this call only from Java 18 on; PXF targets 17.
+    @SuppressWarnings("removal")
     private KerberosTicket getCurrentTgt() {
         KerberosTicket tgt = pxfUgi.getTGT(Subject.getSubject(AccessController.getContext()));
         Preconditions.checkNotNull(tgt, "No TGT found in the Subject.");

@@ -16,6 +16,11 @@ features (external cluster mode, CLI changes) are tracked separately and are
 
 ### Platform support
 
+- **The PXF server now requires Java 17** to build and run. `pxf start` refuses
+  an older `JAVA_HOME`; `pxf stop` and `pxf status` still accept one, so a
+  running older PXF can be stopped during an upgrade. The build moves to
+  Gradle 7.6.4 and Lombok 1.18.42; Spring Boot stays at 2.7.18.
+
 - The `pxf` and `pxf_fdw` extensions now build against **WarehousePG 19**
   (PostgreSQL 19 based) as well as WarehousePG 6 and 7, from a single source
   tree. A compatibility shim (`fdw/pxf_pg_compat.h`) absorbs the COPY

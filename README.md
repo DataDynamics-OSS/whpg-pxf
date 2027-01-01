@@ -81,7 +81,7 @@ To build PXF, you must have:
     source /usr/edb/whpg7/greenplum_path.sh
     ```
 
-3. JDK 8 to build (the server build uses Lombok, which requires JDK 8); JDK 8 or JDK 11 to run
+3. JDK 17 to build and run the PXF server
 
     Export your `JAVA_HOME`:
     ```
@@ -186,7 +186,7 @@ read it; the actual version is controlled by `hadoopVersion` in
 
 Then follow the steps in [Setup Hadoop](#Setup-Hadoop).
 
-JDK 8 or JDK 11 are the validated runtimes for the singlecluster stack (HBase 2.6.5 supports both; Hive 4.0.1 targets Java 8 class files and runs on both). The PXF server JVM itself may run on Java 8 or Java 11. Set `JAVA_HOME` accordingly before starting the Hadoop components.
+JDK 8 or JDK 11 are the validated runtimes for the singlecluster stack (HBase 2.6.5 supports both; Hive 4.0.1 targets Java 8 class files and runs on both). The PXF server JVM itself requires Java 17. Set `JAVA_HOME` accordingly before starting the Hadoop components.
 
 On a Mac, you can set your Java version using `JAVA_HOME` like so:
 ```
@@ -309,7 +309,7 @@ $PXF_HOME/bin/pxf start
 
 - Start IntelliJ. Click "Open" and select the directory to which you cloned the `pxf` repo.
 - Select `File > Project Structure`.
-- Make sure you have a JDK (version 1.8) selected. JDK 8 is required here because the server build uses Lombok, which only supports JDK 8.
+- Make sure you have a JDK (version 17) selected.
 - In the `Project Settings > Modules` section, select `Import Module`, pick the `pxf/server` directory and import as a Gradle module. You may see an error saying that there's
 no JDK set for Gradle. Just cancel and retry. It goes away the second time.
 - Import a second module, giving the `pxf/automation` directory, select "Import module from external model", pick `Maven` then click Finish.
