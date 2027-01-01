@@ -153,7 +153,15 @@ class IcebergReadTest {
         append(table, null, order(1, "KR"));
         table.updateSchema().renameColumn("region", "area").addColumn("note", Types.StringType.get()).commit();
         List<ColumnDescriptor> columns = Arrays.asList(column("area", 0, DataType.TEXT), column("note", 1, DataType.TEXT), column("id", 2, DataType.BIGINT));
-        assertEquals(Collections.singletonList(Arrays.asList("KR", null, 1)), readAll(context(columns)));
+        assertEquals(Collections.singletonList(Arrays.asList("KR", null, 1L)), readAll(context(columns)));
+    }
+
+    @Test
+    void widensIntegersToBigint() throws Exception {
+        append(orders(), null, order(Integer.MIN_VALUE, "KR"), order(null, "US"));
+        List<ColumnDescriptor> columns = Collections.singletonList(column("id", 0, DataType.BIGINT));
+        // the database gets binary rows from an external table, and a missing value stays null
+        assertEquals(Arrays.asList((long) Integer.MIN_VALUE, null), ids(readAll(context(columns))));
     }
 
     @Test
@@ -392,7 +400,7 @@ class IcebergReadTest {
         return catalog.createTable(TableIdentifier.of("sales", "orders"), ORDERS);
     }
 
-    private static Record order(int id, String region) {
+    private static Record order(Integer id, String region) {
         GenericRecord row = GenericRecord.create(ORDERS);
         row.setField("id", id);
         row.setField("region", region);

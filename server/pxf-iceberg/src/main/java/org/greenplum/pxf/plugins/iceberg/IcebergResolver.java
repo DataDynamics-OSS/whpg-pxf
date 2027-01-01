@@ -41,8 +41,13 @@ public class IcebergResolver extends BasePlugin implements Resolver {
         for (int i = 0; i < descriptors.size(); i++) {
             Types.NestedField column = columns.get(i);
             Object value = column == null ? null : record.getField(column.name());
-            fields.add(new OneField(descriptors.get(i).columnTypeCode(),
-                    value == null ? null : IcebergColumns.convert(value, column.type())));
+            if (value != null) {
+                value = IcebergColumns.convert(value, column.type());
+                if (value instanceof Integer && descriptors.get(i).getDataType() == DataType.BIGINT) {
+                    value = ((Integer) value).longValue(); // the binary format casts to the declared type
+                }
+            }
+            fields.add(new OneField(descriptors.get(i).columnTypeCode(), value));
         }
         if (fields.size() == 1 && context.getOutputFormat() == OutputFormat.TEXT) {
             return Collections.singletonList(line(fields.get(0)));
