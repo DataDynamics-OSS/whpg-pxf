@@ -26,6 +26,8 @@ features (external cluster mode, CLI changes) are tracked separately and are
 - New read-only `iceberg` profile for Apache Iceberg tables in a REST catalog,
   using the temporary storage credentials that the catalog issues per table.
   See "Reading Apache Iceberg Tables" in the documentation.
+- Foreign tables no longer read an empty string as null for profiles that
+  convert their data to CSV, such as `parquet`, `avro`, `json` and `jdbc`.
 
 - The `pxf` and `pxf_fdw` extensions now build against **WarehousePG 19**
   (PostgreSQL 19 based) as well as WarehousePG 6 and 7, from a single source

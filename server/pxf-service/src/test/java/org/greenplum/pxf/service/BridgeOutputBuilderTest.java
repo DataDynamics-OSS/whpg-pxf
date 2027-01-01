@@ -212,6 +212,23 @@ public class BridgeOutputBuilderTest {
 
     // ---------- Serializing into GPDBWritable format ----------
     @Test
+    public void testCsvTellsEmptyStringFromNull() throws Exception {
+        RequestContext context = new RequestContext();
+        context.setOutputFormat(OutputFormat.TEXT);
+        context.setFormat("csv");
+        context.setDatabaseEncoding(StandardCharsets.UTF_8);
+        context.getGreenplumCSV().withValueOfNull("");
+        addColumn(context, 0, DataType.TEXT, "col00");
+        addColumn(context, 1, DataType.TEXT, "col01");
+        addColumn(context, 2, DataType.TEXT, "col02");
+        List<OneField> fields = Arrays.asList(new OneField(DataType.TEXT.getOID(), ""),
+                new OneField(DataType.TEXT.getOID(), null), new OneField(DataType.TEXT.getOID(), "NA"));
+        assertEquals("\"\",,NA\n", new BridgeOutputBuilder(context).makeOutput(fields).get(0).toString());
+        context.getGreenplumCSV().withValueOfNull("NA");
+        assertEquals(",NA,\"NA\"\n", new BridgeOutputBuilder(context).makeOutput(fields).get(0).toString());
+    }
+
+    @Test
     public void testFillGPDBWritable_PrimitiveTypesNativeValues() throws Exception {
         assertPrimitiveTypesInGPDBWritable(getBridgeOutputBuilder(OutputFormat.GPDBWritable)
                 .makeOutput(createPrimitiveTypes_NativeValuesFields()));

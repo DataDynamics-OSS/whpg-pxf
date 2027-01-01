@@ -496,8 +496,14 @@ public class BridgeOutputBuilder {
                                 ((Timestamp) field.val).toLocalDateTime().format(GreenplumDateTime.DATETIME_FORMATTER);
                     } else if (field.type == DataType.DATE.getOID()) {
                         return field.val.toString();
-                    } else
-                        return greenplumCSV.toCsvField(field.val.toString(), true, true, true);
+                    } else {
+                        String text = field.val.toString();
+                        // In CSV only quotes tell an empty string, or any other text
+                        // that reads like the null marker, from a null.
+                        boolean looksLikeNull = "csv".equalsIgnoreCase(gpdbTableformat)
+                                && text.equals(greenplumCSV.getValueOfNull());
+                        return greenplumCSV.toCsvField(text, true, true, !looksLikeNull);
+                    }
                 })
                 .collect(Collectors.joining(String.valueOf(greenplumCSV.getDelimiter()), "", newLine));
     }
